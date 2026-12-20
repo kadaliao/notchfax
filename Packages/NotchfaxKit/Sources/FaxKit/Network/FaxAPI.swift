@@ -103,7 +103,7 @@ actor FaxAPI {
     }
 
     private func requestSession() async throws -> SessionResponse {
-        let body = try currentIdentity().sessionRequest(timestamp: now().unixMilliseconds)
+        let body = try currentIdentity().sessionRequest(for: baseURL, timestamp: now().unixMilliseconds)
         var request = URLRequest(url: endpoint("session"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

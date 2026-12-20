@@ -125,20 +125,36 @@ import Testing
 
     @Test func `the session request is a valid Ed25519 signature over the documented string`() throws {
         let identity = try DeviceIdentity(privateKeyRaw: Self.seed)
-        let request = try identity.sessionRequest(timestamp: 1_794_400_000_000)
+        let server = try #require(URL(string: "https://Fax.Example.com/"))
+        let request = try identity.sessionRequest(for: server, timestamp: 1_794_400_000_000)
         #expect(request.timestamp == 1_794_400_000_000)
         let publicKey = try #require(Base64URL.decode(request.publicKey))
         let signature = try #require(Base64URL.decode(request.signature))
         #expect(publicKey.count == 32)
         #expect(signature.count == 64)
         let key = try Curve25519.Signing.PublicKey(rawRepresentation: publicKey)
-        #expect(key.isValidSignature(signature, for: Data("notchfax-session:1794400000000".utf8)))
-        #expect(!key.isValidSignature(signature, for: Data("notchfax-session:1794400000001".utf8)))
+        #expect(key.isValidSignature(signature, for: Data("notchfax-session:v2:fax.example.com:1794400000000".utf8)))
+        #expect(!key.isValidSignature(signature, for: Data("notchfax-session:v2:fax.example.com:1794400000001".utf8)))
+        // Bound to that server: neither another relay nor the old unbound form accepts it.
+        #expect(!key.isValidSignature(signature, for: Data("notchfax-session:v2:other.example.com:1794400000000".utf8)))
+        #expect(!key.isValidSignature(signature, for: Data("notchfax-session:1794400000000".utf8)))
+    }
+
+    @Test func `the signed host is what the server reads from its own URL`() throws {
+        func host(_ string: String) throws -> String {
+            DeviceIdentity.sessionHost(for: try #require(URL(string: string)))
+        }
+        #expect(try host("https://Notchfax.Example.com") == "notchfax.example.com")
+        #expect(try host("https://notchfax.example.com:443/base") == "notchfax.example.com")
+        #expect(try host("https://notchfax.example.com:8443") == "notchfax.example.com:8443")
+        #expect(try host("http://127.0.0.1:8787") == "127.0.0.1:8787")
+        #expect(try host("http://localhost:80") == "localhost")
+        #expect(try host("http://[::1]:8787") == "[::1]:8787")
     }
 
     @Test func `base64url has no padding and no plus or slash`() throws {
         let identity = try DeviceIdentity(privateKeyRaw: Self.seed)
-        let request = try identity.sessionRequest(timestamp: 1)
+        let request = try identity.sessionRequest(for: URL(string: "https://fax.example.com")!, timestamp: 1)
         for field in [request.publicKey, request.signature] {
             #expect(!field.contains("=") && !field.contains("+") && !field.contains("/"))
         }

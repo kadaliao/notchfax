@@ -116,6 +116,21 @@ describe("reports", () => {
     expect(n).toBe(1);
   });
 
+  it("ignores a report against someone who never sent the reporter anything", async () => {
+    // 发起人随机配到 b，b 还没回过一个字：撕线照常，举报不记。
+    const a = await Device.create();
+    const b = await Device.create();
+    const sent = await a.fax("hello");
+    expect((await a.tear(sent.body.line.id, true)).status).toBe(200);
+    const { n } = (await env.DB.prepare("SELECT COUNT(*) AS n FROM reports WHERE reported_id = ?1").bind(b.id).first<{ n: number }>())!;
+    expect(n).toBe(0);
+    // 收件人举报发起人照旧算数：发起人给他发过东西。
+    const again = await a.fax("hello again");
+    expect((await b.tear(again.body.line.id, true)).status).toBe(200);
+    const reported = (await env.DB.prepare("SELECT COUNT(*) AS n FROM reports WHERE reported_id = ?1").bind(a.id).first<{ n: number }>())!;
+    expect(reported.n).toBe(1);
+  });
+
   it("suspends a device for 7 days once 3 different devices report it within 7 days", async () => {
     // 纯 API 流程：每次只有一个合格的收件人（已举报过的会被排除），所以 bad 的三封传真依次落到三台不同设备上
     const bad = await Device.create();
@@ -156,7 +171,7 @@ describe("reports", () => {
       .run();
     for (const [i, reporter] of reporters.slice(1).entries()) {
       const lineId = `l-${i}`;
-      await insertLine({ id: lineId, state: "connected", initiator: bad.id, recipient: reporter.id });
+      await insertLine({ id: lineId, state: "connected", initiator: bad.id, recipient: reporter.id, withFirstFax: true });
       await reporter.tear(lineId, true);
     }
     // 7 天内只有 2 个不同设备举报
@@ -168,7 +183,7 @@ describe("reports", () => {
     const reporter = await Device.create();
     const now = Date.now();
     for (let i = 0; i < 4; i++) {
-      await insertLine({ id: `s-${i}`, state: "connected", initiator: bad.id, recipient: reporter.id, now });
+      await insertLine({ id: `s-${i}`, state: "connected", initiator: bad.id, recipient: reporter.id, withFirstFax: true, now });
       await reporter.tear(`s-${i}`, true);
     }
     expect((await bad.me()).body.suspendedUntil).toBeNull();
@@ -179,7 +194,7 @@ describe("reports", () => {
     const reporters = [await Device.create(), await Device.create(), await Device.create()];
     const now = Date.now();
     for (const [i, reporter] of reporters.entries()) {
-      await insertLine({ id: `p-${i}`, state: "connected", initiator: bad.id, recipient: reporter.id, now: now - 3 * DAY });
+      await insertLine({ id: `p-${i}`, state: "connected", initiator: bad.id, recipient: reporter.id, withFirstFax: true, now: now - 3 * DAY });
       await reporter.tear(`p-${i}`, true);
     }
     expect((await bad.me()).body.suspendedUntil).not.toBeNull();

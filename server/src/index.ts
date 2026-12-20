@@ -58,7 +58,7 @@ async function route(request: Request, env: AppEnv, ctx: ExecutionContext): Prom
   // POST /v1/session
   if (resource === "session" && segments.length === 2) {
     if (method !== "POST") throw Errors.notFound("no such endpoint");
-    const { publicKey, deviceId } = await verifySessionRequest(await readJsonObject(request), now);
+    const { publicKey, deviceId } = await verifySessionRequest(await readJsonObject(request), now, new URL(request.url).host);
     const device = await openSession(env, deviceId, base64urlEncode(publicKey), now);
     const expiresAt = now + TOKEN_TTL_MS;
     const token = await signToken(env.SESSION_SECRET, deviceId, now, expiresAt);

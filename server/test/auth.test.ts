@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { signToken } from "../src/auth";
-import { apiFetch, createSessionFor, Device, newIdentity, sign } from "./helpers";
+import { apiFetch, createSessionFor, Device, newIdentity, sessionMessage, sign } from "./helpers";
 
 describe("POST /v1/session", () => {
   it("issues a token for a valid signature and derives the deviceId from the public key", async () => {
@@ -25,10 +25,31 @@ describe("POST /v1/session", () => {
     const identity = await newIdentity();
     const timestamp = Date.now();
     const res = await apiFetch("/v1/session", {
-      body: { publicKey: identity.publicKeyB64, timestamp, signature: await sign(identity, `notchfax-session:${timestamp + 1}`) },
+      body: { publicKey: identity.publicKeyB64, timestamp, signature: await sign(identity, sessionMessage(timestamp + 1)) },
     });
     expect(res.status).toBe(401);
     expect(res.body.error.code).toBe("bad_signature");
+  });
+
+  it("rejects a signature made for another server", async () => {
+    // 别的中继收到的会话请求，原样转到这里不能用。
+    const identity = await newIdentity();
+    const timestamp = Date.now();
+    const res = await apiFetch("/v1/session", {
+      body: { publicKey: identity.publicKeyB64, timestamp, signature: await sign(identity, sessionMessage(timestamp, "relay.example")) },
+    });
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe("bad_signature");
+  });
+
+  it("still accepts the signature of clients that predate host binding", async () => {
+    const identity = await newIdentity();
+    const timestamp = Date.now();
+    const res = await apiFetch("/v1/session", {
+      body: { publicKey: identity.publicKeyB64, timestamp, signature: await sign(identity, `notchfax-session:${timestamp}`) },
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.deviceId).toBe(identity.deviceId);
   });
 
   it("rejects a signature made by a different key", async () => {
@@ -36,7 +57,7 @@ describe("POST /v1/session", () => {
     const attacker = await newIdentity();
     const timestamp = Date.now();
     const res = await apiFetch("/v1/session", {
-      body: { publicKey: claimed.publicKeyB64, timestamp, signature: await sign(attacker, `notchfax-session:${timestamp}`) },
+      body: { publicKey: claimed.publicKeyB64, timestamp, signature: await sign(attacker, sessionMessage(timestamp)) },
     });
     expect(res.status).toBe(401);
     expect(res.body.error.code).toBe("bad_signature");
@@ -45,7 +66,7 @@ describe("POST /v1/session", () => {
   it("rejects malformed keys and signatures as bad_signature", async () => {
     const identity = await newIdentity();
     const timestamp = Date.now();
-    const good = await sign(identity, `notchfax-session:${timestamp}`);
+    const good = await sign(identity, sessionMessage(timestamp));
     for (const body of [
       { publicKey: "AAAA", timestamp, signature: good },
       { publicKey: identity.publicKeyB64, timestamp, signature: "AAAA" },
@@ -80,7 +101,7 @@ describe("POST /v1/session", () => {
   it("does not store IP addresses or any request metadata", async () => {
     const identity = await newIdentity();
     const timestamp = Date.now();
-    const signature = await sign(identity, `notchfax-session:${timestamp}`);
+    const signature = await sign(identity, sessionMessage(timestamp));
     const marker = "203.0.113.77";
     const session = await apiFetch("/v1/session", {
       body: { publicKey: identity.publicKeyB64, timestamp, signature },

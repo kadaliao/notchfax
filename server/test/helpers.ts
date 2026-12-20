@@ -69,9 +69,17 @@ export async function apiFetch(
   return { status: res.status, body: parsed, res };
 }
 
+/** 测试里服务器的主机名，见 rawFetch。 */
+export const TEST_HOST = "notchfax.test";
+
+/** 当前客户端签的内容：带服务器主机名。 */
+export function sessionMessage(timestamp: number, host = TEST_HOST): string {
+  return `notchfax-session:v2:${host}:${timestamp}`;
+}
+
 export async function createSessionFor(identity: Identity, timestamp = Date.now()): Promise<ApiResult> {
   return apiFetch("/v1/session", {
-    body: { publicKey: identity.publicKeyB64, timestamp, signature: await sign(identity, `notchfax-session:${timestamp}`) },
+    body: { publicKey: identity.publicKeyB64, timestamp, signature: await sign(identity, sessionMessage(timestamp)) },
   });
 }
 
@@ -282,6 +290,8 @@ export async function insertLine(opts: {
   now?: number;
   expiresAt?: number;
   matchedAt?: number | null;
+  /** 同时插入发起人写给收件人的第一封（已确认、内容已删），举报要有它才算数。 */
+  withFirstFax?: boolean;
 }): Promise<void> {
   const now = opts.now ?? Date.now();
   const state = opts.state ?? "delivered";
@@ -303,6 +313,14 @@ export async function insertLine(opts: {
       opts.expiresAt ?? now + 7 * 24 * 3600_000,
     )
     .run();
+  if (opts.withFirstFax && recipient) {
+    await env.DB.prepare(
+      `INSERT INTO messages (id, line_id, sender_id, to_id, kind, text, sent_at, acked_at)
+       VALUES (?1, ?2, ?3, ?4, 'text', NULL, ?5, ?5)`,
+    )
+      .bind(`first-${opts.id}`, opts.id, opts.initiator, recipient, now)
+      .run();
+  }
 }
 
 // ---------------------------------------------------------------------------

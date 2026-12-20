@@ -26,15 +26,31 @@ struct DeviceIdentity: Sendable {
         String(Base64URL.encode(Data(SHA256.hash(data: publicKey))).prefix(22))
     }
 
-    /// The UTF-8 string that is signed to open a session.
-    static func sessionMessage(timestamp: Int64) -> String {
-        "notchfax-session:\(timestamp)"
+    /// The UTF-8 string that is signed to open a session. It names the server, so a
+    /// signature sent to one relay is worthless at another: every server sees the same
+    /// key, and without the name any relay could replay the request elsewhere and act as
+    /// this Mac there.
+    static func sessionMessage(host: String, timestamp: Int64) -> String {
+        "notchfax-session:v2:\(host):\(timestamp)"
     }
 
-    /// The body of `POST /v1/session`.
-    func sessionRequest(timestamp: Int64) throws -> SessionRequest {
+    /// The server's name as it goes into the signed string: the host in lower case, with
+    /// the port unless it is the scheme's default, and IPv6 addresses in brackets. This
+    /// is what the server reads from the request's own URL.
+    static func sessionHost(for server: URL) -> String {
+        var host = (server.host(percentEncoded: false) ?? "").lowercased()
+        if host.contains(":") { host = "[\(host)]" }
+        guard let port = server.port else { return host }
+        let scheme = server.scheme?.lowercased()
+        if (scheme == "https" && port == 443) || (scheme == "http" && port == 80) { return host }
+        return "\(host):\(port)"
+    }
+
+    /// The body of `POST /v1/session` for the server at `server`.
+    func sessionRequest(for server: URL, timestamp: Int64) throws -> SessionRequest {
         let key = try Curve25519.Signing.PrivateKey(rawRepresentation: privateKeyRaw)
-        let signature = try key.signature(for: Data(Self.sessionMessage(timestamp: timestamp).utf8))
+        let message = Self.sessionMessage(host: Self.sessionHost(for: server), timestamp: timestamp)
+        let signature = try key.signature(for: Data(message.utf8))
         return SessionRequest(
             publicKey: Base64URL.encode(publicKeyRaw),
             timestamp: timestamp,

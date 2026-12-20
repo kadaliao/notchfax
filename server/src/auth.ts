@@ -12,14 +12,25 @@ export async function deviceIdFromPublicKey(publicKey: Uint8Array): Promise<stri
   return base64urlEncode(new Uint8Array(digest)).slice(0, 22);
 }
 
-export function sessionMessage(timestamp: number): string {
+/**
+ * 签名内容。带上本服务器的主机名，这样发给别的中继的签名在这里用不了：
+ * 所有服务器共用同一把设备密钥，不绑定的话，任何一台中继都能拿着收到的请求来这里冒充设备。
+ */
+export function sessionMessage(host: string, timestamp: number): string {
+  return `notchfax-session:v2:${host.toLowerCase()}:${timestamp}`;
+}
+
+/** 0.4.0 及更早的客户端签的内容，没有主机名。等这些版本淘汰后删掉（把下面的开关设成 false）。 */
+export function legacySessionMessage(timestamp: number): string {
   return `notchfax-session:${timestamp}`;
 }
+export const ACCEPT_LEGACY_SESSION_SIGNATURE = true;
 
 /** 校验 POST /v1/session 的请求体，通过则返回设备公钥与 deviceId。 */
 export async function verifySessionRequest(
   body: Record<string, unknown> | null,
   now: number,
+  host: string,
 ): Promise<{ publicKey: Uint8Array; deviceId: string }> {
   if (!body) throw Errors.badSignature("request body must be a JSON object");
   const timestamp = body.timestamp;
@@ -39,7 +50,10 @@ export async function verifySessionRequest(
   let ok = false;
   try {
     const key = await crypto.subtle.importKey("raw", publicKey, { name: "Ed25519" }, false, ["verify"]);
-    ok = await crypto.subtle.verify("Ed25519", key, signature, encoder.encode(sessionMessage(timestamp)));
+    ok = await crypto.subtle.verify("Ed25519", key, signature, encoder.encode(sessionMessage(host, timestamp)));
+    if (!ok && ACCEPT_LEGACY_SESSION_SIGNATURE) {
+      ok = await crypto.subtle.verify("Ed25519", key, signature, encoder.encode(legacySessionMessage(timestamp)));
+    }
   } catch {
     ok = false;
   }

@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { MAINTENANCE_LIMITS, runMaintenance } from "../src/service";
 import { meteredEnv, metered, type Cost } from "./cost";
-import { Device, insertLine, makePng, newIdentity, sign } from "./helpers";
+import { Device, insertLine, makePng, newIdentity, sessionMessage, sign } from "./helpers";
 
 /**
  * 免费套餐成本回归测试。
@@ -65,7 +65,7 @@ async function login(): Promise<{ token: string; deviceId: string; cost: Cost }>
   const id = await newIdentity();
   const ts = Date.now();
   const r = await metered("/v1/session", {
-    body: { publicKey: id.publicKeyB64, timestamp: ts, signature: await sign(id, `notchfax-session:${ts}`) },
+    body: { publicKey: id.publicKeyB64, timestamp: ts, signature: await sign(id, sessionMessage(ts)) },
   });
   return { token: r.body.token, deviceId: id.deviceId, cost: r.cost };
 }
@@ -92,7 +92,7 @@ describe("D1 cost per request (free plan: 100k rows written/day, 5M rows read/da
     const idleSession = await (async () => {
       const id = await newIdentity();
       const ts = Date.now();
-      const body = { publicKey: id.publicKeyB64, timestamp: ts, signature: await sign(id, `notchfax-session:${ts}`) };
+      const body = { publicKey: id.publicKeyB64, timestamp: ts, signature: await sign(id, sessionMessage(ts)) };
       await metered("/v1/session", { body });
       return metered("/v1/session", { body });
     })();

@@ -75,7 +75,7 @@ async function api(token, method, path, body, headers = {}) {
 async function login(label) {
   const id = newIdentity();
   const timestamp = Date.now();
-  const signature = b64u(sign(null, Buffer.from(`notchfax-session:${timestamp}`), id.privateKey));
+  const signature = b64u(sign(null, Buffer.from(`notchfax-session:v2:${new URL(BASE).host}:${timestamp}`), id.privateKey));
   const res = await api(null, "POST", "/v1/session", { publicKey: id.publicKeyB64, timestamp, signature });
   must(`${label}: POST /v1/session`, res.status === 200 && res.json?.token, `status ${res.status}`);
   return { label, token: res.json.token, deviceId: res.json.deviceId, id };

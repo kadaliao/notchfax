@@ -679,8 +679,20 @@ export async function tearLine(
     }
   }
 
-  if (report && peerId) await recordReport(env, line.id, device.id, peerId, now);
+  // 只有对方在这条线路上给举报人发过东西，举报才算数。否则发起人可以举报一个
+  // 随机配到、一个字都没说过的收件人，批量造几台设备就能让无辜的人被暂停。
+  if (report && peerId && (await hasSentOn(env, line.id, peerId))) {
+    await recordReport(env, line.id, device.id, peerId, now);
+  }
   return lineView(line, device.id);
+}
+
+/** `senderId` 在这条线路上发过消息（内容删了以后，这一行还留到线路清理）。 */
+async function hasSentOn(env: AppEnv, lineId: string, senderId: string): Promise<boolean> {
+  const row = await env.DB.prepare("SELECT 1 AS n FROM messages WHERE line_id = ?1 AND sender_id = ?2 LIMIT 1")
+    .bind(lineId, senderId)
+    .first<{ n: number }>();
+  return row !== null;
 }
 
 async function recordReport(env: AppEnv, lineId: string, reporterId: string, reportedId: string, now: number) {
