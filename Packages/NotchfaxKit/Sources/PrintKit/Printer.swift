@@ -72,7 +72,17 @@ public final class Printer {
     private var observations: [ActivityObservation] = []
     private var idleWaiters: [CheckedContinuation<Void, Never>] = []
     private var settleTask: Task<Void, Never>?
+    /// The job whose turn it is but which has not started: a presentation is open, or it
+    /// waits for someone to be at the Mac. It keeps its place; later jobs wait behind it.
+    private var held: UUID?
+    private var presenceWatcher: ClockWatcher?
+    private var presencePoll: Task<Void, Never>?
     private var seed: UInt64 = UInt64(Date().timeIntervalSince1970)
+
+    /// False for scripted runs, where nobody is at the Mac and paper should come out anyway.
+    public var waitsForPresence = true
+    /// Why nobody would see paper now, or `nil`. Replaceable for tests.
+    var absence: @MainActor () -> Presence.Absence? = { Presence.absence() }
 
     public init(configuration: Configuration = Configuration()) {
         self.configuration = configuration
@@ -186,6 +196,7 @@ public final class Printer {
             waiting.removeValue(forKey: id)
             handles.removeValue(forKey: id)?.finishCancelled()
         }
+        if let held, let handle = handles[held] { cancel(handle) }
         stage.cancelAll()
         refreshActivity()
     }
@@ -203,17 +214,33 @@ public final class Printer {
                 // Next in line but not started yet; `startJob` will skip it.
                 handles.removeValue(forKey: handle.id)
                 handle.finishCancelled()
+                // Nothing else would start a held job: pass its turn on now.
+                if held == handle.id { startJob(handle.id) }
             }
         }
         refreshActivity()
     }
 
     private func startJob(_ id: UUID) {
-        guard let (job, handle) = waiting.removeValue(forKey: id) else {
+        guard let entry = waiting[id] else {
+            release(id)
             if let next = queue.finishActive() { startJob(next) }
             refreshActivity()
             return
         }
+        // A presentation may have opened in the pause between two jobs: paper never
+        // comes out over it. `settleAfterPresentation` starts the job afterwards.
+        guard presentations.isEmpty else {
+            held = id
+            return
+        }
+        if waitsForPresence, entry.job.waitsForPresence || entry.job.priority == .ambient, let reason = absence() {
+            hold(id, for: reason)
+            return
+        }
+        release(id)
+        waiting.removeValue(forKey: id)
+        let (job, handle) = entry
         seed &+= 0x9E37
         let layout = job.sheet.resolvedSize()
         let rendered = PaperRenderer.render(job.sheet, size: layout, scale: PaperRenderer.scale(for: job.sheet.paper), seed: seed)
@@ -231,6 +258,36 @@ public final class Printer {
             self?.refreshActivity()
         }
         refreshActivity()
+    }
+
+    // MARK: Waiting for someone
+
+    /// Keeps `id` at the head of the line until someone is at the Mac. Waking and
+    /// unlocking announce themselves; idleness is looked at every few seconds, and the
+    /// rest once in a while in case a notification was missed.
+    private func hold(_ id: UUID, for reason: Presence.Absence) {
+        held = id
+        if presenceWatcher == nil {
+            presenceWatcher = ClockWatcher { [weak self] in self?.startHeldJob() }
+        }
+        presencePoll?.cancel()
+        presencePoll = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(reason.endsWithNotification ? 300 : 5))
+            guard !Task.isCancelled else { return }
+            self?.startHeldJob()
+        }
+    }
+
+    private func release(_ id: UUID) {
+        guard held == id else { return }
+        held = nil
+        presencePoll?.cancel()
+        presencePoll = nil
+    }
+
+    func startHeldJob() {
+        guard let held, queue.active == held else { return }
+        startJob(held)
     }
 
     private func hurryActiveSheet() {
@@ -332,7 +389,7 @@ public final class Printer {
                 stowed.unstow()
             }
         }
-        if let next = queue.resume() { startJob(next) }
+        if let next = queue.resume() { startJob(next) } else { startHeldJob() }
         refreshActivity()
     }
 

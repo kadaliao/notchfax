@@ -671,3 +671,46 @@ private typealias Spring = PrintKit.Spring
 final class EventLog {
     var events: [PrintEvent] = []
 }
+
+@MainActor
+@Suite struct PresenceHoldTests {
+    @Test func `a job that waits for presence keeps its turn until someone is there`() async {
+        let printer = Printer()
+        printer.absence = { .screenLocked }
+        let fax = printer.enqueue(PrintJob(PaperSheet(.thermal), waitsForPresence: true))
+        let receipt = printer.enqueue(PrintJob(PaperSheet(.thermal)))
+        #expect(fax.state == .queued)
+        #expect(receipt.state == .queued)
+        // Its turn is taken, so nothing else jumps ahead and optional things stay away.
+        #expect(printer.activity.sheet == .feeding)
+        #expect(printer.activity.waitingJobs == 1)
+        #expect(!printer.activity.isIdle)
+
+        // Still nobody: looking again changes nothing.
+        printer.startHeldJob()
+        #expect(fax.state == .queued)
+
+        printer.cancelAll()
+        #expect(await fax.outcome() == .cancelled)
+        #expect(await receipt.outcome() == .cancelled)
+        #expect(printer.activity.isIdle)
+    }
+
+    @Test func `an ambient job waits the same way, and cancelling it frees the slot`() async {
+        let printer = Printer()
+        printer.absence = { .idle(seconds: 600) }
+        let daily = printer.enqueue(PrintJob(PaperSheet(.thermal), priority: .ambient))
+        #expect(daily.state == .queued)
+        #expect(!printer.activity.isIdle)
+        daily.cancel()
+        #expect(await daily.outcome() == .cancelled)
+        #expect(printer.activity.isIdle)
+    }
+
+    @Test func `waking and unlocking announce themselves, idleness has to be polled`() {
+        #expect(Presence.Absence.displayAsleep.endsWithNotification)
+        #expect(Presence.Absence.screenLocked.endsWithNotification)
+        #expect(!Presence.Absence.idle(seconds: 300).endsWithNotification)
+        #expect(Presence.Absence.idle(seconds: 300).description == "idle for 300 s")
+    }
+}

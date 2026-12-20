@@ -58,3 +58,59 @@ import Testing
         #expect(DailySchedule.dayKey(for: date(2026, 11, 25, 0, 30), calendar: calendar) == "2026-11-25")
     }
 }
+
+@Suite struct DailySchedulerTests {
+    private static let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        return calendar
+    }()
+
+    private static func at(_ hour: Int, _ minute: Int, day: Int = 20) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute))!
+    }
+
+    private static func decide(
+        isOn: Bool = true,
+        allowed: Bool = true,
+        last: String? = nil,
+        now: Date,
+        notReady: String? = nil
+    ) -> DailyScheduler.Decision {
+        DailyScheduler.decide(
+            state: .init(isOn: isOn, schedule: DailySchedule(hour: 18, minute: 30), lastPrintedDay: last),
+            allowed: allowed,
+            now: now,
+            calendar: calendar,
+            notReady: notReady
+        )
+    }
+
+    @Test func `off, or a scripted run, never prints`() {
+        #expect(Self.decide(isOn: false, now: Self.at(19, 0)) == .off)
+        #expect(Self.decide(allowed: false, now: Self.at(19, 0)) == .off)
+    }
+
+    @Test func `before the time it waits for the time`() {
+        #expect(Self.decide(now: Self.at(9, 0)) == .wait(until: Self.at(18, 30)))
+    }
+
+    @Test func `due and someone there: print; due and nobody there: look again shortly`() {
+        #expect(Self.decide(now: Self.at(18, 30)) == .fire)
+        #expect(Self.decide(now: Self.at(23, 59), notReady: "screen locked") == .postponed(reason: "screen locked"))
+    }
+
+    @Test func `printed today: nothing until tomorrow's time, whoever is there`() {
+        #expect(Self.decide(last: "2026-12-20", now: Self.at(19, 0), notReady: "idle") == .wait(until: Self.at(18, 30, day: 21)))
+        // Yesterday's print does not count for today.
+        #expect(Self.decide(last: "2026-12-19", now: Self.at(19, 0)) == .fire)
+    }
+
+    @Test func `the time menu lists the presets and the current time, in order`() {
+        let presets: [(hour: Int, minute: Int)] = [(18, 0), (9, 0)]
+        let listed = DailyTimeMenu.times(presets: presets, current: DailySchedule(hour: 12, minute: 45))
+        #expect(listed.map { "\($0.hour):\($0.minute)" } == ["9:0", "12:45", "18:0"])
+        let same = DailyTimeMenu.times(presets: presets, current: DailySchedule(hour: 9, minute: 0))
+        #expect(same.count == 2)
+    }
+}

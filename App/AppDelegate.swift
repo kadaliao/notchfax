@@ -54,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let launch: LaunchOptions
     private let printer = Printer()
     private var features: [any FeatureModule] = []
+    private lazy var memories = MemoriesFeature(printer: printer)
     private lazy var remotePrint = RemotePrintFeature(printer: printer)
     private lazy var dailySpend = DailySpendFeature(printer: printer)
     private lazy var quotes = QuotesFeature(printer: printer)
@@ -76,10 +77,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         printer.isMuted = defaults.bool(forKey: Key.muted)
         printer.simulatesNotch = launch.simulatesNotch || defaults.bool(forKey: Key.simulatesNotch)
         printer.debugForcesReducedMotion = launch.reducesMotion
+        // A scripted run has nobody at the Mac by design; its paper comes out regardless.
+        printer.waitsForPresence = !launch.isScripted
 
         // Each feature registers itself here; this list is the only wiring a module needs.
         features = [
-            MemoriesFeature(printer: printer),
+            memories,
             PhotoBoothFeature(printer: printer),
             FaxFeature(printer: printer),
             remotePrint,
@@ -89,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ]
         updater.allowsAutomaticChecks = !launch.isScripted
         dailySpend.allowsAutomaticPrints = !launch.isScripted
+        memories.allowsAutomaticPrints = !launch.isScripted
         quotes.allowsAutomaticPrints = !launch.isScripted
 
         installStatusItem()

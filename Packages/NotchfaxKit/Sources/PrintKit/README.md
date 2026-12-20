@@ -80,6 +80,7 @@ PrintJob(
     ],
     priority: .normal,                      // or .ambient
     readingTime: 8,                         // how long it stays out before a waiting job may replace it
+    waitsForPresence: true,                 // hold it until someone is at the Mac (default false)
     onEvent: { event, handle in ... }
 )
 ```
@@ -97,7 +98,8 @@ PrintJob(
   handler asks (`retract()`, `tearOff()`, `cancel()`).
 - **Interaction.** With `interaction: []` and no actions the sheet is scenery: it
   has no hit area and clicks pass through it.
-- **Priority and reading time** are described under *One thing under the slot* below.
+- **Priority, reading time and waiting for presence** are described under *One thing
+  under the slot* below.
 
 ### Pre-dithered pictures on thermal paper
 
@@ -187,23 +189,42 @@ observation = printer.observeActivity { [weak self] activity in
 await printer.waitUntilIdle()
 ```
 
+- **Nobody there, no paper.** An `.ambient` job, or one with `waitsForPresence: true`
+  (a received fax), does not start while `Presence.absence()` says nobody is at the Mac:
+  display asleep, screen locked, or no input for two minutes. It keeps its turn, later
+  jobs wait behind it, and it prints when someone is back. `printer.waitsForPresence =
+  false` turns this off for scripted runs.
+
 `handle.cancel()` removes a waiting job or fades out a visible one;
 `printer.cancelAll()` does both for everything.
 
 ### Printing once a day
 
-Daily prints (那年今日, 今日 AI 花费, 一句话) share three pieces:
+Daily prints (那年今日, 今日 AI 花费, 一句话) share one loop, `DailyScheduler`:
 
-- `DailySchedule(hour:minute:)`: `isDue(now:lastPrintedDay:calendar:)` is true from that
-  time until midnight on a day not yet printed; `nextCheck(after:…)` says when to look
-  again. `DailySchedule.dayKey(for:calendar:)` gives the `yyyy-MM-dd` to remember.
-- `Presence.notReady(slot:)`: why nobody would see a print now (display asleep, screen
-  locked, idle over two minutes, something open under the slot), or `nil`.
-- `ClockWatcher { … }`: calls back on wake, unlock, a new day, or a clock or time-zone
-  change, so the check does not rely on a timer surviving sleep.
+```swift
+private lazy var scheduler = DailyScheduler(
+    printer: printer,
+    name: "daily-spend",                                    // log category
+    state: { [settings] in .init(isOn: settings.isOn, schedule: settings.schedule, lastPrintedDay: settings.lastPrintedDay) },
+    isBusy: { [weak self] in self?.isLoading ?? false },
+    fire: { [weak self] in self?.printToday() }             // record the day, then scheduler.checkSoon()
+)
 
-Check on launch, from `ClockWatcher`, and at least every quarter hour; when due but not
-`Presence`-ready, look again in 30 seconds; print as `.ambient`.
+scheduler.start(after: 4)                                   // in start()
+scheduler.checkSoon()                                       // after a toggle, a new time, a finished or failed print
+scheduler.allowsAutomaticPrints = false                     // scripted runs
+```
+
+It looks at the clock on launch, whenever `ClockWatcher` fires (wake, unlock, a new day,
+a clock or time-zone change) and at least every quarter hour. When the print is due but
+`Presence.notReady(slot:)` gives a reason (display asleep, screen locked, idle over two
+minutes, something open under the slot), it looks again in 30 seconds. The rule is the
+pure `DailyScheduler.decide(…)`; the pieces under it are `DailySchedule(hour:minute:)`
+(`isDue`, `nextCheck`, `dayKey`), `Presence` and `ClockWatcher`. Print as `.ambient`.
+
+`DailyTimeMenu.entry(presets:current:question:choose:)` is the shared 「打印时间」 submenu:
+presets, the current time, and 「其他时间…」.
 
 ## Presenting a view under the slot
 
@@ -320,6 +341,7 @@ App launch flags for scripted runs: `--demo <steps>` where steps are sample name
 | `Printer.swift` | Public entry point; queue coordination |
 | `PrintJob.swift` | `Paper`, `PaperSheet`, `PrintJob`, `PrintEvent`, `PrintHandle` |
 | `PrintQueue.swift`, `FeedProgram.swift`, `Motion.swift`, `SlotGeometry.swift` | Pure logic, unit-tested |
+| `DailySchedule.swift`, `DailyScheduler.swift` | Once-a-day prints: the due rule, presence, the shared loop and time menu |
 | `PaperRenderer.swift` | Stock, thermal printing, edges, serration |
 | `SheetNode.swift` | Layer tree of one sheet: strips, bend, shadows |
 | `SheetController.swift` | One sheet's state machine and physics; `SheetHost` |

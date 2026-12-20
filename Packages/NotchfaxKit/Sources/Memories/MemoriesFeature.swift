@@ -18,6 +18,8 @@ import PrintKit
 public final class MemoriesFeature: FeatureModule {
     /// How many pictures today's set holds at most. Only the first prints by itself.
     static let dailyLimit = 3
+    /// Times offered in the menu, on the hour; any other can be typed in.
+    static let presetHours = [7, 8, 9, 10, 12, 18, 21]
     /// How many pictures one request tries before giving up on iCloud.
     static let loadAttempts = 4
     /// Long side of the picture loaded for a print and its export.
@@ -33,8 +35,23 @@ public final class MemoriesFeature: FeatureModule {
     private let options: LaunchOptions
     private let log = Logger(subsystem: "com.kadaliao.notchfax", category: "memories")
 
-    private var checkTask: Task<Void, Never>?
-    private var clockWatcher: ClockWatcher?
+    /// False for scripted runs, which should print nothing by themselves.
+    public var allowsAutomaticPrints: Bool {
+        get { scheduler.allowsAutomaticPrints }
+        set { scheduler.allowsAutomaticPrints = newValue }
+    }
+
+    private lazy var scheduler = DailyScheduler(
+        printer: printer,
+        name: "memories",
+        state: { [weak self, settings] in
+            DailyScheduler.State(isOn: settings.autoPrint, schedule: self?.schedule ?? DailySchedule(), lastPrintedDay: settings.lastPrintedDay)
+        },
+        isBusy: { [weak self] in self?.isLoading ?? false },
+        // A run that could not record the day (photo access not decided yet, a failed
+        // fetch) is tried again at the scheduler's own pace, a quarter hour later.
+        fire: { [weak self] in self?.request(.daily) }
+    )
     /// A request is fetching or downloading.
     private var isLoading = false
     private var sampleCursor = 0
@@ -81,7 +98,6 @@ public final class MemoriesFeature: FeatureModule {
     }
 
     public func start() {
-        clockWatcher = ClockWatcher { [weak self] in self?.scheduleCheck(after: 3) }
         if options.demo {
             Task {
                 try? await Task.sleep(for: .milliseconds(900))
@@ -93,7 +109,7 @@ public final class MemoriesFeature: FeatureModule {
         } else {
             refreshSetIfStarted()
         }
-        scheduleCheck(after: options.demo ? 5 : 2)
+        scheduler.start(after: options.demo ? 5 : 2)
     }
 
     /// After a relaunch, today's set is worked out again so the menu can offer to
@@ -135,10 +151,11 @@ public final class MemoriesFeature: FeatureModule {
         }
         entries.append(.action("每天自动打印", isOn: settings.autoPrint) { [weak self] in self?.toggleAutoPrint() })
         if settings.autoPrint {
-            let hours = [7, 8, 9, 10, 12, 18, 21]
-            entries.append(.submenu(title: "打印时间：\(settings.hour):00 以后", items: hours.map { hour in
-                .action(String(format: "%d:00 以后", hour), isOn: settings.hour == hour) { [weak self] in self?.setHour(hour) }
-            }))
+            entries.append(DailyTimeMenu.entry(
+                presets: Self.presetHours.map { ($0, 0) },
+                current: schedule,
+                question: "每天几点打印那年今日？"
+            ) { [weak self] hour, minute in self?.setTime(hour: hour, minute: minute) })
         }
         if options.useSamples {
             entries.append(.label("正在使用样张图库"))
@@ -158,12 +175,13 @@ public final class MemoriesFeature: FeatureModule {
         if settings.autoPrint, library.access() == .notDetermined {
             Task { _ = await library.requestAccess() }
         }
-        scheduleCheck(after: 1)
+        scheduler.checkSoon(after: 1)
     }
 
-    private func setHour(_ hour: Int) {
+    private func setTime(hour: Int, minute: Int) {
         settings.hour = hour
-        scheduleCheck(after: 1)
+        settings.minute = minute
+        scheduler.checkSoon(after: 1)
     }
 
     // MARK: Requests
@@ -501,33 +519,5 @@ public final class MemoriesFeature: FeatureModule {
 
     // MARK: Daily schedule
 
-    private var schedule: DailySchedule { DailySchedule(hour: settings.hour) }
-
-    /// Looks at the clock now (after a short grace period) and again whenever the answer
-    /// could change. Re-checks at least every quarter hour so a missed wake-up or a
-    /// clock change never leaves the timer stale.
-    private func scheduleCheck(after delay: TimeInterval) {
-        checkTask?.cancel()
-        checkTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(delay))
-            guard !Task.isCancelled else { return }
-            self?.check()
-        }
-    }
-
-    private func check() {
-        let now = Date()
-        guard settings.autoPrint else { return }
-        if schedule.isDue(now: now, lastPrintedDay: settings.lastPrintedDay, calendar: calendar.calendar) {
-            if let reason = Presence.notReady(slot: printer.activity) {
-                // Nobody to see it yet; look again shortly.
-                log.debug("Daily memory postponed: \(reason, privacy: .public)")
-                scheduleCheck(after: 30)
-                return
-            }
-            request(.daily)
-        }
-        let next = schedule.nextCheck(after: now, lastPrintedDay: calendar.dayKey(for: now), calendar: calendar.calendar)
-        scheduleCheck(after: min(15 * 60, max(5, next.timeIntervalSince(now) + 1)))
-    }
+    private var schedule: DailySchedule { DailySchedule(hour: settings.hour, minute: settings.minute) }
 }

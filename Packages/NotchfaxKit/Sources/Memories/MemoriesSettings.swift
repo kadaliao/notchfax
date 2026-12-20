@@ -27,6 +27,12 @@ final class MemoriesSettings {
         set { defaults.set(min(23, max(0, newValue)), forKey: key("hour")) }
     }
 
+    /// Minute of that hour. Older versions only knew whole hours.
+    var minute: Int {
+        get { defaults.object(forKey: key("minute")) as? Int ?? 0 }
+        set { defaults.set(min(59, max(0, newValue)), forKey: key("minute")) }
+    }
+
     /// The day (`yyyy-MM-dd`) today's memory was last printed, by schedule or by hand.
     var lastPrintedDay: String? {
         get { defaults.string(forKey: key("lastPrintedDay")) }

@@ -202,6 +202,10 @@ public struct PrintJob {
     /// How long the sheet should stay out, untouched, before a waiting job may take its
     /// place. `nil` uses the printer's short hand-off delay; give text the time it takes to read.
     public var readingTime: TimeInterval?
+    /// Hold the job back while nobody is at the Mac (display asleep, screen locked, or no
+    /// input for a while), and print it when someone is back. For paper that arrives by
+    /// itself and should be seen, like a received fax. `.ambient` jobs always wait like this.
+    public var waitsForPresence: Bool
 
     public init(
         _ sheet: PaperSheet,
@@ -213,8 +217,10 @@ public struct PrintJob {
         actions: [PaperAction] = [],
         priority: Priority = .normal,
         readingTime: TimeInterval? = nil,
+        waitsForPresence: Bool = false,
         onEvent: (@MainActor (PrintEvent, PrintHandle) -> Void)? = nil
     ) {
+        self.waitsForPresence = waitsForPresence
         self.priority = priority
         self.readingTime = readingTime
         self.sheet = sheet

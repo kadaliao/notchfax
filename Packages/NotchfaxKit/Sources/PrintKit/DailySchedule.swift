@@ -47,22 +47,55 @@ public struct DailySchedule: Sendable, Equatable {
 
 /// Whether someone is likely to see a print right now.
 public enum Presence {
-    /// Why not, or `nil` if the coast is clear.
+    /// Why nobody would see paper come out.
+    public enum Absence: Sendable, Equatable, CustomStringConvertible {
+        case displayAsleep
+        case screenLocked
+        /// No pointer movement or key press for this many seconds.
+        case idle(seconds: Int)
+
+        public var description: String {
+            switch self {
+            case .displayAsleep: "display asleep"
+            case .screenLocked: "screen locked"
+            case .idle(let seconds): "idle for \(seconds) s"
+            }
+        }
+
+        /// The Mac says when this ends (`ClockWatcher` hears the wake or the unlock);
+        /// idleness has to be looked at again.
+        public var endsWithNotification: Bool {
+            if case .idle = self { return false }
+            return true
+        }
+    }
+
+    /// Input older than this means nobody is looking.
+    public static let idleLimit: TimeInterval = 120
+
+    /// Why nobody is at the Mac, or `nil` if someone is.
     @MainActor
-    public static func notReady(slot: SlotActivity) -> String? {
-        if CGDisplayIsAsleep(CGMainDisplayID()) != 0 { return "display asleep" }
-        // The booth, or a fax being written: a daily print can wait until it is put away.
-        if slot.isPresenting { return "something is open under the slot" }
+    public static func absence() -> Absence? {
+        if CGDisplayIsAsleep(CGMainDisplayID()) != 0 { return .displayAsleep }
         if let session = CGSessionCopyCurrentDictionary() as? [String: Any],
            session["CGSSessionScreenIsLocked"] as? Bool == true {
-            return "screen locked"
+            return .screenLocked
         }
         let idle = min(
             CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .mouseMoved),
             CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
         )
-        if idle > 120 { return "idle for \(Int(idle)) s" }
+        if idle > idleLimit { return .idle(seconds: Int(idle)) }
         return nil
+    }
+
+    /// Why a print nobody asked for should not go out now, or `nil` if the coast is clear:
+    /// nobody is there, or something is open under the slot.
+    @MainActor
+    public static func notReady(slot: SlotActivity) -> String? {
+        // The booth, or a fax being written: a daily print can wait until it is put away.
+        if slot.isPresenting { return "something is open under the slot" }
+        return absence()?.description
     }
 }
 

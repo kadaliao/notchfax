@@ -17,14 +17,25 @@ public final class DailySpendFeature: FeatureModule {
     static let attemptsPerDay = 3
 
     /// False for scripted runs, which should print nothing by themselves.
-    public var allowsAutomaticPrints = true
+    public var allowsAutomaticPrints: Bool {
+        get { scheduler.allowsAutomaticPrints }
+        set { scheduler.allowsAutomaticPrints = newValue }
+    }
 
     private let printer: Printer
     private let settings = DailySpendSettings()
     private let calendar = Calendar.autoupdatingCurrent
     private let log = Logger(subsystem: "com.kadaliao.notchfax", category: "daily-spend")
-    private var checkTask: Task<Void, Never>?
-    private var clockWatcher: ClockWatcher?
+    private lazy var scheduler = DailyScheduler(
+        printer: printer,
+        name: "daily-spend",
+        state: { [settings] in
+            DailyScheduler.State(isOn: settings.isOn, schedule: settings.schedule, lastPrintedDay: settings.lastPrintedDay)
+        },
+        isBusy: { [weak self] in self?.isLoading ?? false },
+        // It looks at the clock again once it is done.
+        fire: { [weak self] in Task { await self?.printToday(automatic: true) } }
+    )
     private var isLoading = false
     private var failures: (day: String, count: Int) = ("", 0)
     private var mac: ThisMac?
@@ -35,14 +46,13 @@ public final class DailySpendFeature: FeatureModule {
     }
 
     public func start() {
-        clockWatcher = ClockWatcher { [weak self] in self?.scheduleCheck(after: 3) }
         if CommandLine.arguments.contains("--daily-spend-demo") {
             Task {
                 try? await Task.sleep(for: .milliseconds(900))
                 await printToday(automatic: false)
             }
         }
-        scheduleCheck(after: 4)
+        scheduler.start(after: 4)
     }
 
     // MARK: Menu
@@ -61,7 +71,11 @@ public final class DailySpendFeature: FeatureModule {
         }
         entries.append(.action("每天打印 AI 花费", isOn: settings.isOn) { [weak self] in self?.toggle() })
         if settings.isOn {
-            entries.append(.submenu(title: "打印时间：\(Self.clock(settings.hour, settings.minute))", items: timeEntries()))
+            entries.append(DailyTimeMenu.entry(
+                presets: Self.presetTimes,
+                current: settings.schedule,
+                question: "每天几点打印 AI 花费？"
+            ) { [weak self] hour, minute in self?.setTime(hour: hour, minute: minute) })
             if !available {
                 entries.append(.label("找不到这台 Mac 的用量记录"))
             }
@@ -69,54 +83,15 @@ public final class DailySpendFeature: FeatureModule {
         return entries
     }
 
-    private func timeEntries() -> [MenuEntry] {
-        var times = Self.presetTimes
-        if !times.contains(where: { $0 == (settings.hour, settings.minute) }) {
-            times.append((settings.hour, settings.minute))
-            times.sort { ($0.hour, $0.minute) < ($1.hour, $1.minute) }
-        }
-        var entries: [MenuEntry] = times.map { time in
-            .action(Self.clock(time.hour, time.minute), isOn: (time.hour, time.minute) == (settings.hour, settings.minute)) { [weak self] in
-                self?.setTime(hour: time.hour, minute: time.minute)
-            }
-        }
-        entries.append(.separator)
-        entries.append(.action("其他时间…") { [weak self] in self?.chooseTime() })
-        return entries
-    }
-
     private func toggle() {
         settings.isOn.toggle()
-        scheduleCheck(after: 1)
+        scheduler.checkSoon(after: 1)
     }
 
     private func setTime(hour: Int, minute: Int) {
         settings.hour = hour
         settings.minute = minute
-        scheduleCheck(after: 1)
-    }
-
-    private func chooseTime() {
-        let picker = NSDatePicker()
-        picker.datePickerStyle = .textFieldAndStepper
-        picker.datePickerElements = .hourMinute
-        picker.dateValue = settings.schedule.dueTime(on: Date(), calendar: calendar)
-        picker.sizeToFit()
-
-        let alert = NSAlert()
-        alert.messageText = "每天几点打印 AI 花费？"
-        alert.informativeText = "到点时如果没人在电脑前，会等你回来再打。"
-        alert.accessoryView = picker
-        alert.addButton(withTitle: "好")
-        alert.addButton(withTitle: "取消")
-        NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let time = calendar.dateComponents([.hour, .minute], from: picker.dateValue)
-        setTime(hour: time.hour ?? settings.hour, minute: time.minute ?? settings.minute)
-    }
-
-    static func clock(_ hour: Int, _ minute: Int) -> String {
-        String(format: "%d:%02d", hour, minute)
+        scheduler.checkSoon(after: 1)
     }
 
     // MARK: Printing
@@ -124,7 +99,7 @@ public final class DailySpendFeature: FeatureModule {
     private func printToday(automatic: Bool) async {
         guard !isLoading else {
             // One asked for by hand got there first; the daily one is still owed.
-            if automatic { scheduleCheck(after: 5) }
+            if automatic { scheduler.checkSoon(after: 5) }
             return
         }
         isLoading = true
@@ -147,9 +122,9 @@ public final class DailySpendFeature: FeatureModule {
                 if failures.count >= Self.attemptsPerDay {
                     // Not today, then; tomorrow it tries again.
                     settings.lastPrintedDay = day
-                    scheduleCheck(after: 1)
+                    scheduler.checkSoon(after: 1)
                 } else {
-                    scheduleCheck(after: 10 * 60)
+                    scheduler.checkSoon(after: 10 * 60)
                 }
             } else {
                 enqueue(DailySpendReceipt.unavailable(mac: mac, now: now, calendar: calendar), day: day, priority: .normal)
@@ -158,7 +133,7 @@ public final class DailySpendFeature: FeatureModule {
         }
         if automatic {
             settings.lastPrintedDay = day
-            scheduleCheck(after: 1)
+            scheduler.checkSoon(after: 1)
         }
         enqueue(text, day: day, priority: automatic ? .ambient : .normal)
     }
@@ -180,38 +155,6 @@ public final class DailySpendFeature: FeatureModule {
         return current
     }
 
-    // MARK: Daily schedule
-
-    /// Looks at the clock after `delay`, and again whenever the answer could change (see
-    /// `ClockWatcher`). Re-checks at least every quarter hour so a missed wake-up or a clock
-    /// change never leaves the timer stale.
-    private func scheduleCheck(after delay: TimeInterval) {
-        checkTask?.cancel()
-        checkTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(delay))
-            guard !Task.isCancelled else { return }
-            self?.check()
-        }
-    }
-
-    private func check() {
-        guard settings.isOn, allowsAutomaticPrints else { return }
-        let now = Date()
-        let schedule = settings.schedule
-        if schedule.isDue(now: now, lastPrintedDay: settings.lastPrintedDay, calendar: calendar), !isLoading {
-            if let reason = Presence.notReady(slot: printer.activity) {
-                // Nobody to see it yet; look again shortly.
-                log.debug("Today's spending postponed: \(reason, privacy: .public)")
-                scheduleCheck(after: 30)
-                return
-            }
-            // It looks at the clock again once it is done.
-            Task { await printToday(automatic: true) }
-            return
-        }
-        let next = schedule.nextCheck(after: now, lastPrintedDay: settings.lastPrintedDay, calendar: calendar)
-        scheduleCheck(after: min(15 * 60, max(5, next.timeIntervalSince(now) + 1)))
-    }
 }
 
 /// What 今日 AI 花费 remembers between launches.

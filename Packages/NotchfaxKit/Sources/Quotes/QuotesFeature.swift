@@ -37,7 +37,10 @@ public final class QuotesFeature: FeatureModule {
     ]
 
     /// False for scripted runs, which should print and download nothing by themselves.
-    public var allowsAutomaticPrints = true
+    public var allowsAutomaticPrints: Bool {
+        get { scheduler.allowsAutomaticPrints }
+        set { scheduler.allowsAutomaticPrints = newValue }
+    }
 
     private let printer: Printer
     private let launch: QuotesLaunchOptions
@@ -47,9 +50,16 @@ public final class QuotesFeature: FeatureModule {
     private let log = Logger(subsystem: "com.kadaliao.notchfax", category: "quotes")
     private let cacheURL = QuoteFeed.cacheURL()
     private var book: QuoteBook?
-    private var checkTask: Task<Void, Never>?
     private var refreshTask: Task<Void, Never>?
-    private var clockWatcher: ClockWatcher?
+    private lazy var scheduler = DailyScheduler(
+        printer: printer,
+        name: "quotes",
+        state: { [weak self, settings] in
+            // Nothing to print until the quotes have been read.
+            DailyScheduler.State(isOn: settings.isOn && self?.book != nil, schedule: settings.schedule, lastPrintedDay: settings.lastPrintedDay)
+        },
+        fire: { [weak self] in self?.printDaily() }
+    )
 
     public init(printer: Printer) {
         self.printer = printer
@@ -75,7 +85,6 @@ public final class QuotesFeature: FeatureModule {
         } else {
             log.error("No quotes could be read")
         }
-        clockWatcher = ClockWatcher { [weak self] in self?.scheduleCheck(after: 3) }
         if launch.demo {
             Task {
                 try? await Task.sleep(for: .milliseconds(900))
@@ -88,7 +97,7 @@ public final class QuotesFeature: FeatureModule {
             // Not while launching: the slot and everything else come first.
             refresh(from: QuoteFeed.defaultURL, after: 30)
         }
-        scheduleCheck(after: 4)
+        scheduler.start(after: 4)
     }
 
     // MARK: Menu
@@ -101,7 +110,11 @@ public final class QuotesFeature: FeatureModule {
             .action("每天自动打印", isOn: settings.isOn) { [weak self] in self?.toggle() },
         ]
         if settings.isOn {
-            entries.append(.submenu(title: "打印时间：\(Self.clock(settings.hour, settings.minute))", items: timeEntries()))
+            entries.append(DailyTimeMenu.entry(
+                presets: Self.presetTimes,
+                current: settings.schedule,
+                question: "每天几点打印一句话？"
+            ) { [weak self] hour, minute in self?.setTime(hour: hour, minute: minute) })
         }
         let enabled = settings.collections
         entries.append(.submenu(title: "内容", items: QuoteCollection.allCases.map { collection in
@@ -114,25 +127,9 @@ public final class QuotesFeature: FeatureModule {
         return entries
     }
 
-    private func timeEntries() -> [MenuEntry] {
-        var times = Self.presetTimes
-        if !times.contains(where: { $0 == (settings.hour, settings.minute) }) {
-            times.append((settings.hour, settings.minute))
-            times.sort { ($0.hour, $0.minute) < ($1.hour, $1.minute) }
-        }
-        var entries: [MenuEntry] = times.map { time in
-            .action(Self.clock(time.hour, time.minute), isOn: (time.hour, time.minute) == (settings.hour, settings.minute)) { [weak self] in
-                self?.setTime(hour: time.hour, minute: time.minute)
-            }
-        }
-        entries.append(.separator)
-        entries.append(.action("其他时间…") { [weak self] in self?.chooseTime() })
-        return entries
-    }
-
     private func toggle() {
         settings.isOn.toggle()
-        scheduleCheck(after: 1)
+        scheduler.checkSoon(after: 1)
     }
 
     private func toggle(_ collection: QuoteCollection) {
@@ -149,30 +146,7 @@ public final class QuotesFeature: FeatureModule {
     private func setTime(hour: Int, minute: Int) {
         settings.hour = hour
         settings.minute = minute
-        scheduleCheck(after: 1)
-    }
-
-    private func chooseTime() {
-        let picker = NSDatePicker()
-        picker.datePickerStyle = .textFieldAndStepper
-        picker.datePickerElements = .hourMinute
-        picker.dateValue = settings.schedule.dueTime(on: Date(), calendar: calendar)
-        picker.sizeToFit()
-
-        let alert = NSAlert()
-        alert.messageText = "每天几点打印一句话？"
-        alert.informativeText = "到点时如果没人在电脑前，会等你回来再打。"
-        alert.accessoryView = picker
-        alert.addButton(withTitle: "好")
-        alert.addButton(withTitle: "取消")
-        NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let time = calendar.dateComponents([.hour, .minute], from: picker.dateValue)
-        setTime(hour: time.hour ?? settings.hour, minute: time.minute ?? settings.minute)
-    }
-
-    static func clock(_ hour: Int, _ minute: Int) -> String {
-        String(format: "%d:%02d", hour, minute)
+        scheduler.checkSoon(after: 1)
     }
 
     // MARK: Printing
@@ -217,35 +191,12 @@ public final class QuotesFeature: FeatureModule {
         }
     }
 
-    // MARK: Daily schedule
+    // MARK: Daily print
 
-    /// Looks at the clock after `delay`, and again whenever the answer could change (see
-    /// `ClockWatcher`). Re-checks at least every quarter hour so a missed wake-up or a clock
-    /// change never leaves the timer stale.
-    private func scheduleCheck(after delay: TimeInterval) {
-        checkTask?.cancel()
-        checkTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(delay))
-            guard !Task.isCancelled else { return }
-            self?.check()
-        }
-    }
-
-    private func check() {
-        guard settings.isOn, allowsAutomaticPrints, book != nil else { return }
-        let now = Date()
-        let schedule = settings.schedule
-        if schedule.isDue(now: now, lastPrintedDay: settings.lastPrintedDay, calendar: calendar) {
-            if let reason = Presence.notReady(slot: printer.activity) {
-                // Nobody to see it yet; look again shortly.
-                log.debug("Today's quote postponed: \(reason, privacy: .public)")
-                scheduleCheck(after: 30)
-                return
-            }
-            settings.lastPrintedDay = DailySchedule.dayKey(for: now, calendar: calendar)
-            printQuote(priority: .ambient)
-        }
-        let next = schedule.nextCheck(after: now, lastPrintedDay: settings.lastPrintedDay, calendar: calendar)
-        scheduleCheck(after: min(15 * 60, max(5, next.timeIntervalSince(now) + 1)))
+    /// Today's automatic quote; `DailyScheduler` calls this when it is due and someone is there.
+    private func printDaily() {
+        settings.lastPrintedDay = DailySchedule.dayKey(for: Date(), calendar: calendar)
+        printQuote(priority: .ambient)
+        scheduler.checkSoon()
     }
 }

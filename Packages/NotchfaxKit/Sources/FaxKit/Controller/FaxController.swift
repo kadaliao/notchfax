@@ -337,7 +337,9 @@ final class FaxController {
             interaction: handsOff ? [] : .all,
             export: PNGExport(filename: name),
             actions: handsOff ? [] : actions,
-            readingTime: readingTime
+            readingTime: readingTime,
+            // A page that arrives by itself waits for someone to see it; a copy was asked for.
+            waitsForPresence: !copy
         )
     }
 

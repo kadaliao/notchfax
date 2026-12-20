@@ -7,7 +7,9 @@ public struct MemoryCalendar: Sendable {
     /// How far back to look.
     public var maxYearsBack: Int
 
-    public init(calendar: Calendar = .current, maxYearsBack: Int = 30) {
+    /// The default calendar follows the system, so a new time zone after travelling moves
+    /// "today" with it.
+    public init(calendar: Calendar = .autoupdatingCurrent, maxYearsBack: Int = 30) {
         self.calendar = calendar
         self.maxYearsBack = maxYearsBack
     }
