@@ -94,7 +94,8 @@ struct MemoryScrim: View {
     }
 }
 
-/// "3 年前的今天", written small in soft pencil grey on the border.
+/// "3 年前的今天", written small in soft pencil grey on the border; with "· 1/3" after
+/// it while more of today's set is waiting.
 struct MemoryCaption: View {
     let text: String
 
@@ -141,6 +142,7 @@ enum MemoryPrint {
         _ prepared: Prepared,
         today: Date,
         calendar: MemoryCalendar,
+        frame: MemorySet.Frame? = nil,
         actions: [PaperAction],
         priority: PrintJob.Priority = .normal,
         onEvent: (@MainActor (PrintEvent, PrintHandle) -> Void)? = nil
@@ -149,8 +151,10 @@ enum MemoryPrint {
         let layout = MemoryPrintLayout(imageAspect: Double(prepared.printImage.width) / Double(max(1, prepared.printImage.height)))
         let caption = calendar.caption(for: candidate.date, today: today)
         let sheet = PaperSheet(.glossyPhoto, size: layout.sheetSize) {
-            MemoryPrintContent(image: prepared.printImage, date: candidate.date, caption: caption, layout: layout)
+            MemoryPrintContent(image: prepared.printImage, date: candidate.date, caption: MemorySet.caption(caption, frame: frame), layout: layout)
         }
+        // The frame counter is about today's sitting, not the memory: the copy someone
+        // keeps carries only "3 年前的今天".
         let export = exportRecipe(prepared.exportImage, date: candidate.date, caption: caption, layout: layout)
         let filename = "那年今日 \(exportName(candidate.date, calendar: calendar.calendar))"
         return PrintJob(

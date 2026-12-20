@@ -39,12 +39,13 @@ build/DerivedData/Build/Products/Debug/Notchfax.app/Contents/MacOS/Notchfax --de
 | 参数 | 作用 |
 |---|---|
 | `--render-gallery <目录>` | 把每种纸和一组动作分镜离屏渲染成 PNG，然后退出 |
-| `--demo <步骤,…>` | 启动后依次执行：样张名（`fax` `photo` `strip` `all` `viewfinder` `compose` `compose-send`）、`wait:<秒>`、`gesture:<名字>`（`hover` `swing` `carry` `carry-out` `rip` `half-tear` `fling`，不发送系统事件）、`pointer-report` |
+| `--demo <步骤,…>` | 启动后依次执行：样张名（`fax` `photo` `strip` `all` `viewfinder` `compose` `compose-send`）、`wait:<秒>`、`gesture:<名字>`（`hover` `tap` `swing` `carry` `carry-out` `rip` `half-tear` `fling`，不发送系统事件；`action:<id>` 相当于点纸下面那排按钮里的一个）、`pointer-report` |
 | `--simulate-notch` | 在没有刘海的屏幕上画一个刘海 |
 | `--reduce-motion` | 当作系统开了「减少动态效果」 |
 | `--welcome` | 再印一次首次启动的小票 |
 | `--quit-after <秒>` | 到时间自动退出 |
 | `--memories-sample` / `--memories-demo` | 那年今日改用程序生成的样张图库；`-demo` 还会在启动时打印 |
+| `--memories-sample-unavailable <几年前,…>` | 样张图库里这些年份的照片取不出来，模拟 iCloud 原图没能及时下载 |
 | `--daily-spend-demo` | 启动时打一张今日 AI 花费 |
 | `--photobooth-simulated` / `--photobooth-demo` / `--photobooth-look <滤镜>` | 大头贴用模拟画面；启动即开拍；指定滤镜（`cartoon` `comic` `sketch` `pop` `dreamy` `instant` `warm` `cool` `mono` `color`） |
 | `--fax-server <网址>` | 这次运行使用的传真服务器 |

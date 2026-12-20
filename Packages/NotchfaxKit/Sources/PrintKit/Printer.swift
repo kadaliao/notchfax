@@ -339,10 +339,15 @@ public final class Printer {
     // MARK: Debugging
 
     /// Scripted pointer gestures that can be played against the sheet in the slot.
-    public static let debugGestureNames = ["hover", "swing", "carry", "carry-out", "rip", "half-tear", "fling"]
+    public static let debugGestureNames = ["hover", "tap", "swing", "carry", "carry-out", "rip", "half-tear", "fling"]
+
+    /// Prefix of a debug step that chooses one of the hanging sheet's actions by id,
+    /// e.g. `action:reply`, as a click on its action bar would.
+    public static let debugActionPrefix = "action:"
 
     /// Plays a scripted gesture through the real interaction code, as if a hand were on
     /// the sheet. No system events are posted and the real pointer does not move.
+    /// `action:<id>` chooses one of the sheet's actions instead.
     /// Returns false if the name is unknown or there is no sheet to act on.
     @discardableResult
     public func debugPlayGesture(_ name: String) -> Bool {

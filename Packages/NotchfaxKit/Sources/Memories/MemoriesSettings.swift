@@ -45,10 +45,40 @@ final class MemoriesSettings {
         list.append(id)
         defaults.set(day, forKey: key("printedDay"))
         defaults.set(list, forKey: key("printed"))
+        updateDay(day) { record in
+            record.shown.removeAll { $0 == id }
+            record.shown.append(id)
+        }
     }
 
+    /// Starts "再来一张" over. Today's set keeps its own record, so this never brings
+    /// back a picture the set has already shown.
     func resetPrinted(on day: String, keeping last: String?) {
         defaults.set(day, forKey: key("printedDay"))
         defaults.set(last.map { [$0] } ?? [], forKey: key("printed"))
+    }
+
+    // MARK: Today's set
+
+    /// What today's set has done so far; an empty record once the day has changed.
+    func day(_ day: String) -> MemorySet.Record {
+        guard let data = defaults.data(forKey: key("day")),
+              let record = try? JSONDecoder().decode(MemorySet.Record.self, from: data) else {
+            return MemorySet.Record(day: day)
+        }
+        return record.on(day)
+    }
+
+    func updateDay(_ day: String, _ change: (inout MemorySet.Record) -> Void) {
+        var record = self.day(day)
+        change(&record)
+        if let data = try? JSONEncoder().encode(record) {
+            defaults.set(data, forKey: key("day"))
+        }
+    }
+
+    /// Forgets today's set (the demo starts each run afresh).
+    func resetDay(_ day: String) {
+        defaults.removeObject(forKey: key("day"))
     }
 }

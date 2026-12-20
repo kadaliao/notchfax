@@ -43,6 +43,8 @@ Notchfax lives in the menu bar; everything is in its little paper-slip icon.
 
 Every day it finds photos taken on this date in earlier years in your Photos library and prints one on glossy photo paper, with an orange dot-matrix date stamp and "N years ago today" on the border. Photos are read on your Mac only and never uploaded.
 
+Only one prints by itself each day. When other years have photos too, the border also reads "1/3": hover over the photo for 下一张 (Next) or 今天就到这 (That's all for today), and when you take the photo off, a small stub asks whether to go on; the next one prints only when you click it. Ignore it and nothing more prints that day; 继续那年今日 (Continue) in the menu picks up where you left off if you change your mind.
+
 ### Photo booth
 
 <img src="docs/media/photobooth.webp" width="560" alt="Photo booth: a viewfinder counts down, takes four shots and prints them as a strip">

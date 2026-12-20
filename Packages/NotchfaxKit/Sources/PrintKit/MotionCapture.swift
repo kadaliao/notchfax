@@ -61,8 +61,13 @@ struct PointerScript {
     // MARK: Library
 
     static let library: [String: @Sendable (CGFloat) -> PointerScript] = [
-        "swing": swing, "carry": carry, "carry-out": carryOut, "rip": rip, "half-tear": halfTear, "fling": fling,
+        "tap": tap, "swing": swing, "carry": carry, "carry-out": carryOut, "rip": rip, "half-tear": halfTear, "fling": fling,
     ]
+
+    /// Click the middle of the sheet without moving: a `.tapped` event.
+    static func tap(height h: CGFloat) -> PointerScript {
+        PointerScript(keys: [Key(time: 0, x: 0, y: h * 0.5)], pressAt: 0.1, releaseAt: 0.2)
+    }
 
     /// Take hold of the middle of the sheet, swing it right then left, let go.
     static func swing(height h: CGFloat) -> PointerScript {

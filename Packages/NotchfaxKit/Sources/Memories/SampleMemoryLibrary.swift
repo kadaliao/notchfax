@@ -10,6 +10,9 @@ import PrintKit
 /// several near-identical shots of one moment.
 struct SampleMemoryLibrary: MemoryLibrary {
     let name = "样张"
+    /// Pictures from these years back fail to load, as an iCloud original that does
+    /// not come down in time would (`--memories-sample-unavailable 1,5`).
+    var unavailableYearsBack: Set<Int> = []
 
     /// What each sample picture looks like.
     enum Picture: Sendable, Equatable {
@@ -70,6 +73,9 @@ struct SampleMemoryLibrary: MemoryLibrary {
     @concurrent
     func image(for candidate: MemoryCandidate, maxPixel: Int, timeout: Duration) async throws -> CGImage {
         guard let index = Int(candidate.id.dropFirst("sample-".count)), Self.entries.indices.contains(index) else {
+            throw MemoryLibraryError.imageUnavailable
+        }
+        guard !unavailableYearsBack.contains(Self.entries[index].yearsBack) else {
             throw MemoryLibraryError.imageUnavailable
         }
         let picture = Self.entries[index].picture

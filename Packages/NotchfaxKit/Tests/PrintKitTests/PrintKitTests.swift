@@ -375,6 +375,18 @@ private typealias Spring = PrintKit.Spring
         #expect(result.phase == .hanging)
     }
 
+    @Test func `a scripted click without movement is a tap and leaves the sheet hanging`() {
+        for paper in [Paper.thermal, .glossyPhoto] {
+            let result = simulate(paper, gesture: "tap", after: 1)
+            #expect(result.events == [.startedFeeding, .finishedFeeding, .tapped])
+            #expect(result.phase == .hanging)
+        }
+    }
+
+    @Test func `every scripted gesture can be played from the debug names`() {
+        #expect(Set(PointerScript.library.keys).isSubset(of: Set(Printer.debugGestureNames)))
+    }
+
     @Test func `ripping thermal paper tears it, frees the slot and lets it fall away`() {
         let result = simulate(.thermal, gesture: "rip", after: 2.5)
         #expect(result.events == [.startedFeeding, .finishedFeeding, .torn])
@@ -563,6 +575,29 @@ private typealias Spring = PrintKit.Spring
         _ = liveHost
         #expect(live.interactiveBounds != nil)
         #expect(live.hitTest(middle))
+    }
+
+    @Test func `an action can be chosen by id, as a click on the bar would`() {
+        let host = OffscreenHost(size: CGSize(width: 900, height: 700), reduceMotion: false)
+        let handle = PrintHandle()
+        let log = EventLog()
+        handle.onEvent = { event, _ in log.events.append(event) }
+        var chosen: [String] = []
+        let job = PrintJob(
+            PaperSheet(.thermal, size: CGSize(width: 160, height: 120)),
+            autoRetract: .never,
+            actions: [PaperAction(id: "next", title: "下一张") { _ in chosen.append("next") }]
+        )
+        let rendered = PaperRenderer.render(job.sheet, size: job.sheet.resolvedSize(), scale: 1, seed: 3)
+        let controller = SheetController(job: job, handle: handle, rendered: rendered, fit: 1, host: host, seed: 3)
+        host.controllers.append(controller)
+        controller.beginFeed()
+        settle(controller)
+        #expect(controller.performAction(id: "next"))
+        #expect(!controller.performAction(id: "missing"))
+        #expect(chosen == ["next"])
+        #expect(log.events.last == .action(id: "next"))
+        #expect(Printer.debugActionPrefix == "action:")
     }
 
     @Test func `a pointer script interpolates between its keys and holds at the ends`() {

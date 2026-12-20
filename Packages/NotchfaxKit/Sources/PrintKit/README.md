@@ -297,7 +297,8 @@ and `.tick`. `printer.isMuted` silences everything.
 - `printer.debugPlayGesture(_:)` plays a scripted pointer gesture against the sheet in
   the slot through the real interaction code, without posting system events or moving
   the real pointer. Names are in `Printer.debugGestureNames`: `hover` (brings up the
-  action bar), `swing`, `carry`, `carry-out`, `rip`, `half-tear`, `fling`. Also under 调试 → 模拟手势.
+  action bar), `tap` (a click without movement: `.tapped`), `swing`, `carry`, `carry-out`, `rip`, `half-tear`, `fling`. Also under 调试 → 模拟手势.
+  `action:<id>` chooses one of the sheet's actions, as a click on its bar would.
 - `printer.debugPointerReport()` asks the window server which window a click would
   land on at the centre of the sheet, just beside it, below it and in the menu bar.
 - `Gallery.render(to:)` draws every paper type offscreen through the same layer tree
@@ -309,7 +310,7 @@ and `.tick`. `printer.isMuted` silences everything.
 
 App launch flags for scripted runs: `--demo <steps>` where steps are sample names
 (`fax`, `photo`, `strip`, `all`, `viewfinder`, `compose`, `compose-send`), `wait:<seconds>`,
-`gesture:<name>` and `pointer-report`, run in order — for example
+`gesture:<name>` (including `gesture:action:<id>`) and `pointer-report`, run in order — for example
 `--demo fax,wait:3,gesture:rip`. Plus `--simulate-notch`, `--reduce-motion`, `--quit-after <seconds>`.
 
 ## How it is put together

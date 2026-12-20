@@ -450,6 +450,10 @@ final class Stage: NSObject, SheetHost {
 
     /// Plays a recorded pointer path against the sheet in the slot, as if a hand were on it.
     func runGesture(named name: String) -> Bool {
+        if name.hasPrefix(Printer.debugActionPrefix) {
+            // Choose one of the sheet's actions, as a click on its bar would.
+            return controllers.last?.performAction(id: String(name.dropFirst(Printer.debugActionPrefix.count))) ?? false
+        }
         if name == "hover" {
             // Rest an imaginary pointer on the sheet for a while, to bring up its actions.
             guard let bounds = controllers.last?.interactiveBounds else { return false }
@@ -500,6 +504,14 @@ extension SheetController {
         guard let handle else { return }
         handle.emit(.action(id: action.id))
         action.handler(handle)
+    }
+
+    /// Chooses the action with this id. False if the sheet has none by that name.
+    @discardableResult
+    func performAction(id: String) -> Bool {
+        guard handle != nil, let action = job.actions.first(where: { $0.id == id }) else { return false }
+        performAction(action)
+        return true
     }
 }
 
