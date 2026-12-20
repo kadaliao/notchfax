@@ -3,13 +3,13 @@
 The print engine behind Notchfax: the slot at the top of the screen, the paper that
 comes out of it, how that paper moves and sounds, and the queue of jobs.
 
-Features (`Memories`, `PhotoBooth`, `FaxKit`) depend only on this module. Everything
+Features (`Memories`, `PhotoBooth`, `FaxKit`, `Quotes`, `Updater`) depend only on this module. Everything
 public is `@MainActor` unless marked `Sendable`.
 
 ## Registering a feature
 
 Each module exposes one class conforming to `FeatureModule`. The app shell already
-creates `MemoriesFeature`, `PhotoBoothFeature` and `FaxFeature` (see
+creates `MemoriesFeature`, `PhotoBoothFeature`, `FaxFeature`, `QuotesFeature` and the others (see
 `App/AppDelegate.swift`), so a feature never has to touch the app target.
 
 ```swift
@@ -192,7 +192,7 @@ await printer.waitUntilIdle()
 
 ### Printing once a day
 
-Daily prints (那年今日, 今日 AI 花费) share three pieces:
+Daily prints (那年今日, 今日 AI 花费, 一句话) share three pieces:
 
 - `DailySchedule(hour:minute:)`: `isDue(now:lastPrintedDay:calendar:)` is true from that
   time until midnight on a day not yet printed; `nextCheck(after:…)` says when to look

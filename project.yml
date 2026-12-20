@@ -45,6 +45,8 @@ targets:
         product: RemotePrint
       - package: NotchfaxKit
         product: Updater
+      - package: NotchfaxKit
+        product: Quotes
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kadaliao.notchfax

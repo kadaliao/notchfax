@@ -47,6 +47,9 @@ build/DerivedData/Build/Products/Debug/Notchfax.app/Contents/MacOS/Notchfax --de
 | `--memories-sample` / `--memories-demo` | 那年今日改用程序生成的样张图库；`-demo` 还会在启动时打印 |
 | `--memories-sample-unavailable <几年前,…>` | 样张图库里这些年份的照片取不出来，模拟 iCloud 原图没能及时下载 |
 | `--daily-spend-demo` | 启动时打一张今日 AI 花费 |
+| `--quotes-demo` | 启动时打一句话 |
+| `--quotes-feed <网址>` | 启动后马上从这里取一句话的新文件，代替仓库里的；`file://` 也行。取到的版本号比现有的高才换上 |
+| `--quotes-render-samples <目录>` | 离屏渲染几张一句话样张后退出 |
 | `--photobooth-simulated` / `--photobooth-demo` / `--photobooth-look <滤镜>` | 大头贴用模拟画面；启动即开拍；指定滤镜（`cartoon` `comic` `sketch` `pop` `dreamy` `instant` `warm` `cool` `mono` `color`） |
 | `--fax-server <网址>` | 这次运行使用的传真服务器 |
 | `--fax-profile <名字>` | 独立的传真身份和本地数据，用来在一台 Mac 上开两个实例互发 |
@@ -105,6 +108,7 @@ Packages/NotchfaxKit/
   Sources/FaxKit/         传真客户端
   Sources/RemotePrint/    命令行打印：notchfax 命令、App 里的接收端、小票排版、AI 会话小票面板、今日 AI 花费
   Sources/Updater/        自动更新：读发布页、下载校验、核对签名、替换并重启
+  Sources/Quotes/         一句话：句子文件 Resources/quotes.json、挑选、在线更新、小票排版
 integrations/             各家编程助手的会话小票实现和共同做法
 server/                   传真中继服务器（Cloudflare Workers）
 docs/protocol.md          传真协议
@@ -137,7 +141,7 @@ docs: …
 chore: release 0.2.2
 ```
 
-范围（括号里的）用模块名：`printkit`、`memories`、`photobooth`、`fax`、`receipt`、`updater`、`server`、`integrations`、`promo`。正文写清为什么改、怎么验证的。
+范围（括号里的）用模块名：`printkit`、`memories`、`photobooth`、`fax`、`quotes`、`receipt`、`updater`、`server`、`integrations`、`promo`。正文写清为什么改、怎么验证的。
 
 ## 发版
 

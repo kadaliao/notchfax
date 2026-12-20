@@ -3,6 +3,7 @@ import FaxKit
 import Memories
 import PhotoBooth
 import PrintKit
+import Quotes
 import RemotePrint
 import ServiceManagement
 import Updater
@@ -19,6 +20,7 @@ import Updater
 /// - `--request-permissions`: ask for photo-library and camera access again if still undecided.
 /// - `--quit-after <seconds>`: quit on its own, for scripted runs.
 /// - `--daily-spend-demo`: print today's AI spending at launch.
+/// - `--quotes-demo`: print a quote at launch.
 struct LaunchOptions {
     var demos: [String] = []
     var simulatesNotch = false
@@ -42,7 +44,7 @@ struct LaunchOptions {
             default: break
             }
         }
-        let scripted = ["--demo", "--fax-profile", "--memories-demo", "--photobooth-demo", "--fax-render-samples", "--daily-spend-demo"]
+        let scripted = ["--demo", "--fax-profile", "--memories-demo", "--photobooth-demo", "--fax-render-samples", "--daily-spend-demo", "--quotes-demo", "--quotes-render-samples"]
         isScripted = arguments.contains { argument in scripted.contains(argument) || argument.hasPrefix("--fax-debug") }
     }
 }
@@ -54,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var features: [any FeatureModule] = []
     private lazy var remotePrint = RemotePrintFeature(printer: printer)
     private lazy var dailySpend = DailySpendFeature(printer: printer)
+    private lazy var quotes = QuotesFeature(printer: printer)
     private lazy var updater = UpdateFeature(printer: printer)
     private var statusItem: NSStatusItem?
     private lazy var debug = DebugSamples(printer: printer)
@@ -80,11 +83,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             PhotoBoothFeature(printer: printer),
             FaxFeature(printer: printer),
             remotePrint,
+            quotes,
             dailySpend,
             updater,
         ]
         updater.allowsAutomaticChecks = !launch.isScripted
         dailySpend.allowsAutomaticPrints = !launch.isScripted
+        quotes.allowsAutomaticPrints = !launch.isScripted
 
         installStatusItem()
         printer.start()

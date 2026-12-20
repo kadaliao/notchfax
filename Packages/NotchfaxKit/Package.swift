@@ -11,6 +11,7 @@ let package = Package(
         .library(name: "FaxKit", targets: ["FaxKit"]),
         .library(name: "RemotePrint", targets: ["RemotePrint"]),
         .library(name: "Updater", targets: ["Updater"]),
+        .library(name: "Quotes", targets: ["Quotes"]),
     ],
     targets: [
         .target(name: "PrintKit", exclude: ["README.md"]),
@@ -19,12 +20,14 @@ let package = Package(
         .target(name: "FaxKit", dependencies: ["PrintKit"]),
         .target(name: "RemotePrint", dependencies: ["PrintKit", "FaxKit"]),
         .target(name: "Updater", dependencies: ["PrintKit"]),
+        .target(name: "Quotes", dependencies: ["PrintKit"], resources: [.copy("Resources/quotes.json")]),
         .testTarget(name: "PrintKitTests", dependencies: ["PrintKit"]),
         .testTarget(name: "MemoriesTests", dependencies: ["Memories"]),
         .testTarget(name: "PhotoBoothTests", dependencies: ["PhotoBooth"]),
         .testTarget(name: "FaxKitTests", dependencies: ["FaxKit"]),
         .testTarget(name: "RemotePrintTests", dependencies: ["RemotePrint"]),
         .testTarget(name: "UpdaterTests", dependencies: ["Updater"]),
+        .testTarget(name: "QuotesTests", dependencies: ["Quotes"]),
     ],
     swiftLanguageModes: [.v6]
 )
