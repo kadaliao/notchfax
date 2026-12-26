@@ -4,6 +4,8 @@
 
 ## [未发布]
 
+## [0.5.0] - 2026-12-26
+
 ### 新增
 
 - **一句话**：点「打印一句话」，刘海里吐出一张小票，印着一句话：大多是 AI 圈的人最近说过的（Altman、Amodei、Hassabis、Karpathy、Sutskever、李飞飞、梁文锋……），也有一些经典的老话。外文的话，中文下面印着原文，票尾写着是谁、在哪儿、什么时候说的。纸下面的「出处」能打开原文页面，「拷贝」把这句话放进剪贴板，「换一句」收回再打一张。每一句都对照过出处，所有句子轮完一遍之前不会重复，菜单「内容」里可以只留「AI 圈」或「经典」。也能每天定时打一张：默认关着，勾上「每天自动打印」、选个时间（默认 10:00）就行。新的句子不用等发新版，Notchfax 每天最多去仓库取一次句子文件，请求里只有这个文件的地址。
@@ -107,7 +109,8 @@
 - **传真**：匿名写给一位随机的陌生人。第一封只能是文字；对方回复后线路接通，才能互发图片。图片一律转成黑白点阵。
 - 纸可以抓着晃、横着撕、拖出去存成图片。没有刘海的屏幕会在顶部正中画一个出纸口。
 
-[未发布]: https://github.com/kadaliao/notchfax/compare/v0.4.0...HEAD
+[未发布]: https://github.com/kadaliao/notchfax/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/kadaliao/notchfax/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/kadaliao/notchfax/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/kadaliao/notchfax/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/kadaliao/notchfax/compare/v0.2.2...v0.3.0
