@@ -39,8 +39,9 @@ Settings (environment variables):
 What gets counted: only what the session transcript records. Every assistant response with a
 usage block, in the main transcript and in its subagents' transcripts, priced at Anthropic's
 list API prices. A resumed session bills only what came after its last receipt. Entries a
-forked session copied from its parent are left out. A model or mode with no list price is
-listed with its tokens but no amount and is left out of the total.
+forked session copied from its parent are left out. Requests on a model or mode with no list
+price are listed apart, with their tokens but no amount, and left out of the total; when nothing
+has a price there is no total.
 """
 
 import argparse
@@ -56,7 +57,7 @@ import time
 import traceback
 
 # Anthropic list prices in USD per million tokens: (input, output, cache read).
-# Checked against https://platform.claude.com/docs/en/about-claude/pricing on 2026-11-16.
+# Checked against https://platform.claude.com/docs/en/about-claude/pricing on 2026-12-26.
 # Cache writes cost 1.25x input for the 5-minute cache and 2x input for the 1-hour cache.
 # A model id must match exactly (after dropping a date suffix); nothing is inferred.
 PRICES = {
@@ -66,6 +67,7 @@ PRICES = {
     "claude-mythos-5-1": (10.00, 50.00, 0.25),
     "claude-fable-5": (10.00, 50.00, 1.00),
     "claude-mythos-5": (10.00, 50.00, 1.00),
+    "claude-opus-5-6": (4.00, 20.00, 0.20),
     "claude-opus-5-5": (4.00, 20.00, 0.20),
     "claude-opus-5": (5.00, 25.00, 0.50),
     "claude-opus-4-8": (5.00, 25.00, 0.50),
@@ -74,6 +76,7 @@ PRICES = {
     "claude-opus-4-5": (5.00, 25.00, 0.50),
     "claude-opus-4-1": (15.00, 75.00, 1.50),
     "claude-opus-4": (15.00, 75.00, 1.50),
+    "claude-sonnet-5-6": (2.00, 10.00, 0.10),
     "claude-sonnet-5-5": (2.00, 10.00, 0.10),
     "claude-sonnet-5": (2.00, 10.00, 0.20),
     "claude-sonnet-4-6": (3.00, 15.00, 0.30),
@@ -85,9 +88,11 @@ PRICES = {
 # Haiku 5.5 costs more once a request's prompt (input + cache reads + cache writes) passes 100K.
 LONG_PROMPT = {"claude-haiku-5-5": (100_000, (0.50, 2.50, 0.05))}
 # Fast mode list prices are 2x standard on the models that have it; cache multipliers stack.
+# Opus 4.8 lost fast mode on 2026-11-30; its price stays for sessions from before that.
 FAST_MULTIPLIER = {
     "claude-fable-5-2": 2.0,
     "claude-mythos-5-2": 2.0,
+    "claude-opus-5-6": 2.0,
     "claude-opus-5-5": 2.0,
     "claude-opus-5": 2.0,
     "claude-opus-4-8": 2.0,
@@ -197,14 +202,16 @@ def billable_parts(model, usage):
 
 
 class Bucket(object):
-    def __init__(self):
+    """One section of the receipt: a model's requests that all have a list price, or all lack one."""
+
+    def __init__(self, priced):
+        self.priced = priced
         self.input = 0
         self.output = 0
         self.cache_read = 0
         self.cache_write = 0
         self.web_searches = 0
         self.cost = {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0, "web_search": 0.0}
-        self.priced = True
 
     @property
     def total(self):
@@ -221,8 +228,7 @@ class Bucket(object):
         self.cache_read += read
         self.cache_write += sum(writes) if writes else num(usage, "cache_creation_input_tokens")
         self.web_searches += searches
-        if rates is None or writes is None:
-            self.priced = False
+        if not self.priced:
             return
         rate_in, rate_out, rate_read = rates
         self.cost["input"] += uncached * rate_in
@@ -234,7 +240,7 @@ class Bucket(object):
 
 class Summary(object):
     def __init__(self):
-        self.models = {}  # bucket name -> Bucket
+        self.models = {}  # (bucket name, priced) -> Bucket
         self.requests = 0
         self.prompts = 0
         self.first = None  # first entry billed this time
@@ -249,7 +255,7 @@ class Summary(object):
 
     @property
     def unpriced(self):
-        return [name for name, b in self.models.items() if not b.priced]
+        return [name for name, priced in self.models if not priced]
 
 
 def parse_time(value):
@@ -331,7 +337,9 @@ def read_transcript(path, session_id, since, summary, seen, main):
                 name = display_name(part_model or model)
                 if part.get("speed") == "fast":
                     name += " 快速"
-                summary.models.setdefault(name, Bucket()).add(rates, part)
+                # One request without a price must not take the model's other requests off the total.
+                priced = rates is not None and cache_writes(part) is not None
+                summary.models.setdefault((name, priced), Bucket(priced)).add(rates, part)
 
 
 def summarize(transcript, session_id, since):
@@ -393,12 +401,12 @@ def render(summary, session_id, cwd, resumed, kind):
     lines.append("---")
 
     order = sorted(summary.models.items(), key=lambda item: (not item[1].priced, -item[1].total, item[0]))
-    for name, bucket in order:
+    for (name, _), bucket in order:
         name = clip(name, 22)
         if bucket.priced:
             lines.append("## %s\t%s" % (name, money(bucket.total)))
         else:
-            lines.append("## %s" % name)
+            lines.append("## %s\t未知价格" % name)
         rows = [
             ("输入", bucket.input, "input", True),
             ("输出", bucket.output, "output", True),
@@ -419,19 +427,25 @@ def render(summary, session_id, cwd, resumed, kind):
     if summary.models:
         lines.append("---")
 
-    total = summary.total
-    lines.append("# 合计\t%s" % money(total))
-    rate = os.environ.get("NOTCHFAX_RECEIPT_CNY_RATE")
-    if rate:
-        try:
-            lines.append("^ > 约合 ¥%.2f" % (total * float(rate)))
-        except ValueError:
-            pass
-    lines.append("^ > 按官方 API 标价估算")
+    # With nothing priced, "$0.00" would read as a free session.
+    if not summary.models or any(b.priced for b in summary.models.values()):
+        total = summary.total
+        lines.append("# 合计\t%s" % money(total))
+        rate = os.environ.get("NOTCHFAX_RECEIPT_CNY_RATE")
+        if rate:
+            try:
+                lines.append("^ > 约合 ¥%.2f" % (total * float(rate)))
+            except ValueError:
+                pass
+        lines.append("^ > 按官方 API 标价估算")
     if resumed:
         lines.append("^ > 续接会话，只计本次新增")
-    if summary.unpriced:
-        lines.append("^ > %s 不在价目表上，未计入" % "、".join(clip(n, 22) for n in summary.unpriced))
+    partly = [n for n in summary.unpriced if (n, True) in summary.models]
+    unknown = [n for n in summary.unpriced if n not in partly]
+    if unknown:
+        lines.append("^ > %s 不在价目表上，未计入" % "、".join(clip(n, 22) for n in unknown))
+    if partly:
+        lines.append("^ > %s 部分用量无标价，未计入" % "、".join(clip(n, 22) for n in partly))
     lines.append("===")
     lines.append("^ > 谢谢惠顾 · 欢迎再来")
     return "\n".join(lines)
