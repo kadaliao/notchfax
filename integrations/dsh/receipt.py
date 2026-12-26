@@ -27,6 +27,7 @@ import datetime as dt
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -50,14 +51,19 @@ DEEPSEEK_RATES = {
     "deepseek-v4-pro": {"cache_read": (0.022, 0.044), "input": (0.66, 1.32), "output": (1.98, 3.96)},
 }
 # Flat list prices (input, output, cache read) per 1M tokens, used when the
-# session ran on a non-DeepSeek route through the same gateway.
+# session ran on a non-DeepSeek route through the same gateway. Checked against
+# https://platform.claude.com/docs/en/about-claude/pricing on 2026-12-26.
 FLAT_RATES = {
+    "claude-opus-5-6": (4.00, 20.00, 0.20),
     "claude-opus-5-5": (4.00, 20.00, 0.20),
     "claude-fable-5-2": (8.00, 40.00, 0.20),
     "claude-fable-5-1": (10.00, 50.00, 0.25),
     "claude-mythos-5-2": (8.00, 40.00, 0.20),
+    "claude-sonnet-5-6": (2.00, 10.00, 0.10),
     "claude-sonnet-5-5": (2.00, 10.00, 0.10),
     "claude-sonnet-5": (2.00, 10.00, 0.20),
+    "claude-sonnet-4-6": (3.00, 15.00, 0.30),
+    "claude-sonnet-4-5": (3.00, 15.00, 0.30),
     "claude-sonnet-4": (3.00, 15.00, 0.30),
     "claude-haiku-5-5": (0.10, 0.50, 0.01),
     "claude-haiku-4-5": (1.00, 5.00, 0.10),
@@ -66,12 +72,16 @@ MODEL_DISPLAY = {
     "deepseek-flash": "DeepSeek-V4.1-Flash",
     "deepseek-v4-flash": "DeepSeek-V4.1-Flash",
     "deepseek-v4-pro": "DeepSeek-V4-Pro",
+    "claude-opus-5-6": "Claude Opus 5.6",
     "claude-opus-5-5": "Claude Opus 5.5",
     "claude-fable-5-2": "Claude Fable 5.2",
     "claude-fable-5-1": "Claude Fable 5.1",
     "claude-mythos-5-2": "Claude Mythos 5.2",
+    "claude-sonnet-5-6": "Claude Sonnet 5.6",
     "claude-sonnet-5-5": "Claude Sonnet 5.5",
     "claude-sonnet-5": "Claude Sonnet 5",
+    "claude-sonnet-4-6": "Claude Sonnet 4.6",
+    "claude-sonnet-4-5": "Claude Sonnet 4.5",
     "claude-sonnet-4": "Claude Sonnet 4",
     "claude-haiku-5-5": "Claude Haiku 5.5",
     "claude-haiku-4-5": "Claude Haiku 4.5",
@@ -204,15 +214,24 @@ def normalize_model(value):
     return model
 
 
+def lookup(table, model):
+    """The table's entry for a model, or None. A Claude id must match exactly (after dropping a
+    date suffix), so a new model never borrows an older one's name or price."""
+    bare = normalize_model(model)
+    if bare.startswith("claude-"):
+        return table.get(re.sub(r"[-@]\d{8}$", "", bare).replace(".", "-"))
+    for key, value in table.items():
+        if bare == key or bare.startswith(key + "-") or bare.startswith(key + "."):
+            return value
+    return None
+
+
 def rate_for(model):
     """Return ('deepseek', rates) for peak-aware DeepSeek routes, ('flat', (in,out,read)) otherwise."""
-    bare = normalize_model(model)
-    for key, rates in DEEPSEEK_RATES.items():
-        if bare == key or bare.startswith(key + "-") or bare.startswith(key + "."):
-            return "deepseek", rates
-    for key, rates in FLAT_RATES.items():
-        if bare == key or bare.startswith(key + "-") or bare.startswith(key + "."):
-            return "flat", rates
+    for kind, table in (("deepseek", DEEPSEEK_RATES), ("flat", FLAT_RATES)):
+        rates = lookup(table, model)
+        if rates is not None:
+            return kind, rates
     return None, None
 
 
@@ -244,11 +263,7 @@ def in_bot_workspace(cwd, bots_dirs):
 
 
 def display_model(model):
-    bare = normalize_model(model)
-    for key, name in MODEL_DISPLAY.items():
-        if bare == key or bare.startswith(key + "-") or bare.startswith(key + "."):
-            return name
-    return bare or "未知模型"
+    return lookup(MODEL_DISPLAY, model) or normalize_model(model) or "未知模型"
 
 
 # ---------------------------------------------------------------- summary
